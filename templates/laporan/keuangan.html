@@ -1,0 +1,611 @@
+{% extends 'layout/layout_vertical.html' %}
+{% comment %}
+==========================================================================
+   LAPORAN KEUANGAN - Laporan Keuangan
+   Halaman laporan keuangan (pendapatan, pengeluaran, laba/rugi).
+   Filter: periode, kategori. Grafik dan tabel ringkasan.
+   ==========================================================================
+{% endcomment %}
+{% load static %}
+{% load currency_filters %}
+
+{% block title %}Laporan Keuangan - ERP{% endblock title %}
+
+{% block vendor_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-bs5/datatables.bootstrap5.css' %}" />
+{% endblock vendor_css %}
+
+{% block vendor_js %}
+{{ block.super }}
+<script src="{% static 'vendor/libs/datatables-bs5/datatables-bootstrap5.js' %}"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
+{% endblock vendor_js %}
+
+{% block content %}
+<div class="container-xxl flex-grow-1 container-p-y">
+    <h4 class="mb-4"><i class="ri-bar-chart-box-line me-2"></i>Laporan Keuangan</h4>
+
+    <!-- 4 Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-3 col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div class="card-info">
+                            <p class="card-text text-muted">Total Pemasukan</p>
+                            <h4 class="mb-0 text-success">{{ total_pemasukan|rupiah }}</h4>
+                            <small class="text-muted">Dari penjualan</small>
+                        </div>
+                        <div class="card-icon">
+                            <span class="badge bg-label-success rounded p-2">
+                                <i class="ri-arrow-down-circle-line ri-24px"></i>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div class="card-info">
+                            <p class="card-text text-muted">Total Pengeluaran</p>
+                            <h4 class="mb-0 text-danger">{{ total_pengeluaran|rupiah }}</h4>
+                            <small class="text-muted">Pembelian + biaya</small>
+                        </div>
+                        <div class="card-icon">
+                            <span class="badge bg-label-danger rounded p-2">
+                                <i class="ri-arrow-up-circle-line ri-24px"></i>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div class="card-info">
+                            <p class="card-text text-muted">Laba/Rugi Bersih</p>
+                            <h4 class="mb-0 {% if laba_rugi >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {{ laba_rugi|rupiah }}
+                            </h4>
+                            <small class="text-muted">{% if laba_rugi >= 0 %}Laba{% else %}Rugi{% endif %}</small>
+                        </div>
+                        <div class="card-icon">
+                            <span
+                                class="badge {% if laba_rugi >= 0 %}bg-label-success{% else %}bg-label-danger{% endif %} rounded p-2">
+                                <i class="ri-funds-line ri-24px"></i>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <div class="card-info">
+                            <p class="card-text text-muted">Total Aset</p>
+                            <h4 class="mb-0 text-primary">{{ total_aset|rupiah }}</h4>
+                            <small class="text-muted">Seluruh nominal</small>
+                        </div>
+                        <div class="card-icon">
+                            <span class="badge bg-label-primary rounded p-2">
+                                <i class="ri-safe-2-line ri-24px"></i>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Card -->
+    <div class="card mb-4">
+        <div class="card-body py-3">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label mb-1"><i class="ri-calendar-line me-1"></i>Tanggal Mulai</label>
+                    <input type="date" class="form-control" id="startDate" value="{{ filter_start_date }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label mb-1"><i class="ri-calendar-line me-1"></i>Tanggal Akhir</label>
+                    <input type="date" class="form-control" id="endDate" value="{{ filter_end_date }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label mb-1"><i class="ri-list-check me-1"></i>Jenis Transaksi</label>
+                    <select class="form-select" id="jenisFilter">
+                        <option value="" {% if not filter_jenis %}selected{% endif %}>Semua</option>
+                        <option value="pemasukan" {% if filter_jenis == 'pemasukan' %}selected{% endif %}>Pemasukan</option>
+                        <option value="pengeluaran" {% if filter_jenis == 'pengeluaran' %}selected{% endif %}>Pengeluaran</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label mb-1" style="visibility:hidden;">Aksi</label>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary flex-fill" onclick="applyFilter()" style="height:38px;">
+                            <i class="ri-filter-3-line me-1"></i>Terapkan
+                        </button>
+                        <button class="btn btn-label-secondary flex-fill" onclick="resetFilter()" style="height:38px;">
+                            <i class="ri-refresh-line me-1"></i>Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabel Pemasukan -->
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between">
+            <h5 class="mb-0"><i class="ri-arrow-down-line me-2 text-success"></i>Pemasukan (Penjualan)</h5>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-label-success" onclick="exportToExcel()"><i
+                        class="ri-file-excel-2-line me-1"></i>Export Excel</button>
+                <button class="btn btn-sm btn-label-danger" onclick="exportToPDF()"><i
+                        class="ri-file-pdf-line me-1"></i>Export PDF</button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>No. SO</th>
+                        <th>Tanggal</th>
+                        <th>Customer</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for so in sales_order_list %}
+                    <tr>
+                        <td><code>{{ so.nomor_so }}</code></td>
+                        <td>{{ so.tanggal|date:"d M Y" }}</td>
+                        <td>{{ so.customer.nama }}</td>
+                        <td class="text-success fw-semibold">+{{ so.total_harga|rupiah }}</td>
+                        <td>
+                            {% if so.status == 'completed' %}
+                            <span class="badge bg-label-success">Selesai</span>
+                            {% else %}
+                            <span class="badge bg-label-secondary">{{ so.get_status_display|default:so.status }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    <a class="dropdown-item" href="{% url 'laporan:penjualan-detail' so.pk %}">
+                                        <i class="ri-eye-line me-2"></i>Lihat Detail
+                                    </a>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% for pos in pos_transaction_list %}
+                    <tr>
+                        <td><code>{{ pos.nomor_transaksi }}</code></td>
+                        <td>{{ pos.tanggal|date:"d M Y" }}</td>
+                        <td>{{ pos.nama_customer|default:"Umum" }} <span class="badge bg-label-info ms-1">POS</span>
+                        </td>
+                        <td class="text-success fw-semibold">+{{ pos.total_harga|rupiah }}</td>
+                        <td>
+                            {% if pos.status == 'paid' %}
+                            <span class="badge bg-label-success">Lunas</span>
+                            {% else %}
+                            <span class="badge bg-label-secondary">{{ pos.get_status_display|default:pos.status
+                                }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    <a class="dropdown-item" href="{% url 'pos:invoice_detail' pos.pk %}">
+                                        <i class="ri-eye-line me-2"></i>Lihat Invoice
+                                    </a>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% if not sales_order_list and not pos_transaction_list %}
+                    <tr>
+                        <td colspan="6" class="text-center py-3">
+                            <p class="text-muted mb-0">Belum ada pemasukan</p>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+                <tfoot class="table-footer-summary">
+                    <tr>
+                        <td colspan="3" class="text-start ps-4 py-3" style="vertical-align: middle;">
+                            <div class="d-flex align-items-center justify-content-start">
+                                <i class="ri-calculator-line me-2 text-primary" style="font-size: 1.5rem;"></i>
+                                <div class="text-start">
+                                    <strong class="d-block" style="font-size: 1rem;">RINGKASAN PEMASUKAN</strong>
+                                    <small class="text-muted" style="font-size: 0.75rem;">SO: {{ total_sales_order|rupiah }} | POS: {{ total_pos|rupiah }}</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3" style="vertical-align: middle;">
+                            <div class="d-flex flex-column align-items-center">
+                                <span class="badge bg-label-success d-flex align-items-center gap-1 mb-2"
+                                    style="font-size: 0.9rem; padding: 0.5rem 0.75rem; min-width: 140px;">
+                                    <i class="ri-arrow-down-circle-line"></i>
+                                    <span>{{ total_pemasukan|rupiah }}</span>
+                                </span>
+                                <small class="text-muted fw-medium" style="font-size: 0.75rem;">Total Pemasukan</small>
+                            </div>
+                        </td>
+                        <td class="py-3"></td>
+                        <td class="py-3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Tabel Pengeluaran -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between">
+            <h5 class="mb-0"><i class="ri-arrow-up-line me-2 text-danger"></i>Pengeluaran (Pembelian & Biaya)</h5>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-label-success" onclick="exportToExcel()"><i
+                        class="ri-file-excel-2-line me-1"></i>Export Excel</button>
+                <button class="btn btn-sm btn-label-danger" onclick="exportToPDF()"><i
+                        class="ri-file-pdf-line me-1"></i>Export PDF</button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Tanggal</th>
+                        <th>Jenis</th>
+                        <th>Keterangan</th>
+                        <th>Total</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for po in purchase_order_list %}
+                    <tr>
+                        <td>{{ po.tanggal|date:"d M Y" }}</td>
+                        <td><span class="badge bg-label-primary">Pembelian</span></td>
+                        <td>{{ po.nomor_po }} - {{ po.supplier.nama }}</td>
+                        <td class="text-danger fw-semibold">-{{ po.total_harga|rupiah }}</td>
+                        <td>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    <a class="dropdown-item" href="{% url 'laporan:pembelian-detail' po.pk %}">
+                                        <i class="ri-eye-line me-2"></i>Lihat Detail
+                                    </a>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% for biaya in transaksi_biaya_list %}
+                    <tr>
+                        <td>{{ biaya.tanggal|date:"d M Y" }}</td>
+                        <td><span class="badge bg-label-warning">Biaya</span></td>
+                        <td>{{ biaya.kategori.nama }} - {{ biaya.deskripsi|truncatechars:40 }}</td>
+                        <td class="text-danger fw-semibold">-{{ biaya.jumlah|rupiah }}</td>
+                        <td>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    <a class="dropdown-item" href="{% url 'biaya:transaksi_detail' biaya.pk %}">
+                                        <i class="ri-eye-line me-2"></i>Lihat Detail
+                                    </a>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% if not purchase_order_list and not transaksi_biaya_list %}
+                    <tr>
+                        <td colspan="5" class="text-center py-3">
+                            <p class="text-muted mb-0">Belum ada pengeluaran</p>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+                <tfoot class="table-footer-summary">
+                    <tr>
+                        <td colspan="3" class="text-start ps-4 py-3" style="vertical-align: middle;">
+                            <div class="d-flex align-items-center justify-content-start">
+                                <i class="ri-calculator-line me-2 text-primary" style="font-size: 1.5rem;"></i>
+                                <div class="text-start">
+                                    <strong class="d-block" style="font-size: 1rem;">RINGKASAN PENGELUARAN</strong>
+                                    <small class="text-muted" style="font-size: 0.75rem;">PO: {{ total_pembelian|rupiah }} | Biaya: {{ total_biaya|rupiah }}</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3" style="vertical-align: middle;">
+                            <div class="d-flex flex-column align-items-center">
+                                <span class="badge bg-label-danger d-flex align-items-center gap-1 mb-2"
+                                    style="font-size: 0.9rem; padding: 0.5rem 0.75rem; min-width: 140px;">
+                                    <i class="ri-arrow-up-circle-line"></i>
+                                    <span>{{ total_pengeluaran|rupiah }}</span>
+                                </span>
+                                <small class="text-muted fw-medium" style="font-size: 0.75rem;">Total
+                                    Pengeluaran</small>
+                            </div>
+                        </td>
+                        <td class="py-3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock content %}
+
+{% block page_js %}
+<script>
+    function exportToExcel() {
+        // Ambil semua tabel di halaman (Pemasukan dan Pengeluaran)
+        const tables = document.querySelectorAll('.table-responsive table');
+        if (tables.length === 0) { alert('Tabel tidak ditemukan!'); return; }
+
+        // Buat tabel HTML untuk Excel (format .xls)
+        let html = '<table border="1">';
+
+        // Ekspor kedua tabel
+        tables.forEach((table, tableIndex) => {
+            // Tambah judul tabel
+            html += '<tr><td colspan="10" style="background-color: #696CFF; color: #FFFFFF; font-weight: bold; font-size: 14px;">';
+            html += tableIndex === 0 ? 'PEMASUKAN (PENJUALAN)' : 'PENGELUARAN (PEMBELIAN & BIAYA)';
+            html += '</td></tr>';
+
+            // Tambah header
+            const headerRow = table.querySelector('thead tr');
+            if (headerRow) {
+                html += '<tr style="background-color: #696CFF; color: #FFFFFF; font-weight: bold;">';
+                headerRow.querySelectorAll('th').forEach((th, index) => {
+                    // Exclude last column (Aksi)
+                    if (index < headerRow.querySelectorAll('th').length - 1) {
+                        html += `<th>${th.textContent.trim()}</th>`;
+                    }
+                });
+                html += '</tr>';
+            }
+
+            // Tambah baris data
+            const tbody = table.querySelector('tbody');
+            if (tbody) {
+                tbody.querySelectorAll('tr').forEach(tr => {
+                    const cells = tr.querySelectorAll('td');
+                    if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+
+                    html += '<tr>';
+                    cells.forEach((td, index) => {
+                        // Exclude last column (Aksi)
+                        if (index < cells.length - 1) {
+                            html += `<td>${td.textContent.trim().replace(/\s+/g, ' ')}</td>`;
+                        }
+                    });
+                    html += '</tr>';
+                });
+            }
+
+            // Tambah baris RINGKASAN dari tfoot untuk setiap tabel
+            const tfoot = table.querySelector('tfoot');
+            if (tfoot) {
+                const tfootRow = tfoot.querySelector('tr');
+                if (tfootRow) {
+                    html += '<tr style="background-color: #f8f9fa; font-weight: bold;">';
+                    const tfootCells = tfootRow.querySelectorAll('td');
+                    tfootCells.forEach((td, index) => {
+                        // Exclude last column (empty/Aksi)
+                        if (index < tfootCells.length - 1) {
+                            const text = td.textContent.trim().replace(/\s+/g, ' ');
+                            const colspan = td.getAttribute('colspan') || 1;
+                            html += `<td colspan="${colspan}">${text}</td>`;
+                        }
+                    });
+                    html += '</tr>';
+                }
+            }
+
+            // Tambah spasi antar tabel
+            html += '<tr><td colspan="10">&nbsp;</td></tr>';
+        });
+
+        html += '</table>';
+
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const link = document.createElement('a');
+        link.setAttribute('href', URL.createObjectURL(blob));
+        link.setAttribute('download', 'Laporan_Keuangan_' + new Date().toISOString().slice(0, 10) + '.xls');
+        link.click();
+    }
+
+    // Company Information (from Template Cetak settings)
+    const COMPANY_INFO = {
+        name: "{{ export_pdf_template.header_nama_perusahaan }}",
+        address: "{{ export_pdf_template.header_alamat }}",
+        phone: "{{ export_pdf_template.header_telepon }}",
+        email: "Email: {{ export_pdf_template.header_email }}",
+        website: "{{ export_pdf_template.header_website|default:'' }}",
+        copyright: "{{ export_pdf_template.footer_copyright }}"
+    };
+
+    function exportToPDF() {
+        if (typeof pdfMake === 'undefined') { alert('pdfMake library tidak tersedia!'); return; }
+        const tables = document.querySelectorAll('.table-responsive table');
+        if (tables.length === 0) { alert('Tabel tidak ditemukan!'); return; }
+
+        const allContent = [];
+
+        tables.forEach((table, tableIndex) => {
+            // Tambah judul tabel
+            const titleText = tableIndex === 0 ? 'PEMASUKAN (PENJUALAN)' : 'PENGELUARAN (PEMBELIAN & BIAYA)';
+            allContent.push({
+                text: titleText,
+                style: 'sectionTitle',
+                margin: [0, tableIndex > 0 ? 20 : 0, 0, 10],
+                fillColor: '#696CFF',
+                color: '#FFFFFF',
+                bold: true
+            });
+
+            // Extract headers
+            const headers = [];
+            const headerRow = table.querySelector('thead tr');
+            if (headerRow) {
+                headerRow.querySelectorAll('th').forEach((th, index) => {
+                    if (index < headerRow.querySelectorAll('th').length - 1) {
+                        headers.push({
+                            text: th.textContent.trim(),
+                            style: 'tableHeader',
+                            fillColor: '#696CFF',
+                            color: '#FFFFFF',
+                            bold: true
+                        });
+                    }
+                });
+            }
+
+            const body = [headers];
+
+            // Extract data rows
+            const tbody = table.querySelector('tbody');
+            if (tbody) {
+                tbody.querySelectorAll('tr').forEach(tr => {
+                    const cells = tr.querySelectorAll('td');
+                    if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+
+                    const row = [];
+                    cells.forEach((td, index) => {
+                        if (index < cells.length - 1) {
+                            let text = td.textContent.trim().replace(/\s+/g, ' ');
+                            row.push(text);
+                        }
+                    });
+                    if (row.length > 0) body.push(row);
+                });
+            }
+
+            // Tambah baris RINGKASAN dari tfoot
+            const tfoot = table.querySelector('tfoot');
+            if (tfoot) {
+                const tfootRow = tfoot.querySelector('tr');
+                if (tfootRow) {
+                    const summaryRow = [];
+                    const tfootCells = tfootRow.querySelectorAll('td');
+                    let colspanUsed = 0;
+                    tfootCells.forEach((td, index) => {
+                        if (index < tfootCells.length - 1 && colspanUsed < headers.length) {
+                            const text = td.textContent.trim().replace(/\s+/g, ' ');
+                            const colspan = parseInt(td.getAttribute('colspan') || 1);
+                            summaryRow.push({ text: text, colSpan: colspan, bold: true, fillColor: '#f8f9fa' });
+                            colspanUsed += colspan;
+                            // Tambah sel kosong untuk colspan
+                            for (let i = 1; i < colspan; i++) {
+                                summaryRow.push({});
+                            }
+                        }
+                    });
+                    if (summaryRow.length > 0) body.push(summaryRow);
+                }
+            }
+
+            // Tambah tabel ke konten
+            allContent.push({
+                table: { headerRows: 1, widths: Array(headers.length).fill('auto'), body: body },
+                layout: {
+                    fillColor: (rowIndex) => (rowIndex === 0) ? '#696CFF' : ((rowIndex % 2 === 0) ? '#F5F5F9' : null),
+                    hLineWidth: () => 0.5, vLineWidth: () => 0.5,
+                    hLineColor: () => '#DBDADE', vLineColor: () => '#DBDADE'
+                }
+            });
+        });
+
+        const docDefinition = {
+            pageOrientation: 'landscape',
+            pageMargins: [40, 100, 40, 60],
+            header: function (currentPage) {
+                return {
+                    margin: [40, 20, 40, 10],
+                    columns: [
+                        {
+                            width: '*',
+                            stack: [
+                                { text: COMPANY_INFO.name, style: 'companyName' },
+                                { text: COMPANY_INFO.address, style: 'companyInfo' },
+                                { text: COMPANY_INFO.phone + ' | ' + COMPANY_INFO.email, style: 'companyInfo' }
+                            ]
+                        },
+                        { width: 'auto', stack: [{ text: 'Halaman ' + currentPage, style: 'pageNumber', alignment: 'right' }] }
+                    ]
+                };
+            },
+            content: [
+                { text: 'LAPORAN KEUANGAN', style: 'documentTitle', margin: [0, 0, 0, 5] },
+                { text: 'Tanggal: ' + new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }), style: 'dateText', margin: [0, 0, 0, 20] },
+                ...allContent
+            ],
+            footer: function (currentPage, pageCount) {
+                return {
+                    margin: [40, 10, 40, 10],
+                    columns: [
+                        { text: 'Dicetak pada: ' + new Date().toLocaleString('id-ID'), style: 'footerText' },
+                        { text: '© ' + new Date().getFullYear() + ' ' + COMPANY_INFO.name, style: 'footerText', alignment: 'right' }
+                    ]
+                }
+            },
+            styles: {
+                companyName: { fontSize: 14, bold: true, color: '#5F61E6' },
+                companyInfo: { fontSize: 9, color: '#697A8D' },
+                pageNumber: { fontSize: 9, color: '#697A8D' },
+                documentTitle: { fontSize: 18, bold: true, color: '#5F61E6' },
+                sectionTitle: { fontSize: 12, bold: true, color: '#FFFFFF' },
+                dateText: { fontSize: 10, color: '#697A8D' },
+                tableHeader: { bold: true, fontSize: 10, color: '#FFFFFF' },
+                footerText: { fontSize: 8, color: '#697A8D' }
+            },
+            defaultStyle: { fontSize: 9 }
+        };
+
+        pdfMake.createPdf(docDefinition).download('Laporan_Keuangan_' + new Date().toISOString().slice(0, 10) + '.pdf');
+    }
+    function applyFilter() {
+        const startDate = document.getElementById('startDate').value;
+        const endDate = document.getElementById('endDate').value;
+        const jenis = document.getElementById('jenisFilter').value;
+        const params = new URLSearchParams();
+        if (startDate) params.set('start_date', startDate);
+        if (endDate) params.set('end_date', endDate);
+        if (jenis) params.set('jenis', jenis);
+        const qs = params.toString();
+        window.location.href = window.location.pathname + (qs ? '?' + qs : '');
+    }
+    function resetFilter() {
+        window.location.href = window.location.pathname;
+    }
+</script>
+{% endblock page_js %}

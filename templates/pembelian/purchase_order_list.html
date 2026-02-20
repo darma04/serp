@@ -1,0 +1,620 @@
+{% extends 'layout/layout_vertical.html' %}
+{% comment %}
+==========================================================================
+   PURCHASE ORDER LIST - Daftar Purchase Order (PO)
+   Halaman daftar semua Purchase Order dengan DataTables.
+   Tabel: nomor PO, tanggal, supplier, total, status.
+   Fitur: export Excel & PDF, filter.
+   ==========================================================================
+{% endcomment %}
+{% load static %}
+{% load currency_filters %}
+
+{% block title %}Purchase Order - Pembelian ERP{% endblock title %}
+
+{% block vendor_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-bs5/datatables.bootstrap5.css' %}" />
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css' %}" />
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-buttons-bs5/buttons.bootstrap5.css' %}" />
+<link rel="stylesheet" href="{% static 'vendor/libs/flatpickr/flatpickr.css' %}" />
+{% endblock vendor_css %}
+
+{% block vendor_js %}
+{{ block.super }}
+<script src="{% static 'vendor/libs/datatables-bs5/datatables-bootstrap5.js' %}"></script>
+<script src="{% static 'vendor/libs/flatpickr/flatpickr.js' %}"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
+{% endblock vendor_js %}
+
+{% block content %}
+<div class="container-xxl flex-grow-1 container-p-y">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1">
+                <i class="ri-shopping-cart-2-line me-2"></i>Purchase Order
+            </h4>
+            <p class="text-muted mb-0">Daftar pesanan pembelian dari supplier</p>
+        </div>
+        {% if can_create.pembelian %}
+        <a href="{% url 'pembelian:purchase-order-add' %}" class="btn btn-primary">
+            <i class="ri-add-line me-1"></i>Buat PO Baru
+        </a>
+        {% endif %}
+    </div>
+
+    <!-- Filter Card -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Cari PO</label>
+                    <input type="text" class="form-control" id="searchPO" placeholder="Nomor PO atau Produk">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Status</label>
+                    <select class="form-select" id="statusFilter">
+                        <option value="">Semua Status</option>
+                        <option value="draft">Draft</option>
+                        <option value="submitted">Diajukan</option>
+                        <option value="approved">Disetujui</option>
+                        <option value="received">Diterima</option>
+                        <option value="cancelled">Dibatalkan</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Supplier</label>
+                    <select class="form-select" id="supplierFilter">
+                        <option value="">Semua Supplier</option>
+                        {% for supplier in supplier_list %}
+                        <option value="{{ supplier.id }}">{{ supplier.nama }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Tanggal</label>
+                    <input type="text" class="form-control flatpickr-input" id="dateFilter" placeholder="Pilih tanggal">
+                </div>
+            </div>
+            <!-- Baris kedua: Pilih Kolom (kiri) dan Tombol Filter (kanan) -->
+            <div class="row g-3 mt-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">Pilih Kolom</label>
+                    <div class="dropdown">
+                        <button class="btn btn-label-secondary dropdown-toggle waves-effect w-100" type="button"
+                            id="columnFilterDropdown" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                            aria-expanded="false">
+                            <i class="ri-layout-column-line me-1"></i>
+                            Pilih Kolom yang Ditampilkan
+                        </button>
+                        <div class="dropdown-menu p-3" aria-labelledby="columnFilterDropdown" style="min-width: 280px;">
+                            <h6 class="dropdown-header px-0 mb-2">Kolom Tabel</h6>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="0"
+                                    id="col-nopo" checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-nopo">No. PO</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="1" id="col-tanggal"
+                                    checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-tanggal">Tanggal</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="2" id="col-supplier"
+                                    checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-supplier">Supplier</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="3"
+                                    id="col-produk" checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-produk">Produk</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="4"
+                                    id="col-gudang" checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-gudang">Gudang</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="5"
+                                    id="col-total" checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-total">Total Harga</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input column-checkbox" type="checkbox" value="6" id="col-status"
+                                    checked onchange="toggleColumns()">
+                                <label class="form-check-label" for="col-status">Status</label>
+                            </div>
+                            <div class="dropdown-divider my-2"></div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-primary flex-fill" onclick="selectAllColumns()">
+                                    <i class="ri-checkbox-multiple-line ri-16px"></i> Semua
+                                </button>
+                                <button class="btn btn-sm btn-label-secondary flex-fill" onclick="deselectAllColumns()">
+                                    <i class="ri-checkbox-blank-line ri-16px"></i> Kosongkan
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <small class="text-muted d-block mt-1">Klik untuk memilih kolom</small>
+                </div>
+                <div class="col-md-6"></div>
+                <div class="col-md-3">
+                    <div class="d-grid gap-2">
+                        <button class="btn btn-primary" onclick="applyFilter()">
+                            <i class="ri-filter-3-line me-1"></i>Terapkan Filter
+                        </button>
+                        <button class="btn btn-label-secondary" onclick="resetFilter()">
+                            <i class="ri-refresh-line me-1"></i>Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Card -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Daftar Purchase Order</h5>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-label-success" onclick="exportToExcel()">
+                    <i class="ri-file-excel-2-line me-1"></i>Export Excel
+                </button>
+                <button class="btn btn-sm btn-label-danger" onclick="exportToPDF()">
+                    <i class="ri-file-pdf-line me-1"></i>Export PDF
+                </button>
+            </div>
+        </div>
+        <div class="card-datatable table-responsive">
+            <table class="datatables-po table table-hover" id="poTable">
+                <thead>
+                    <tr>
+                        <th>No. PO</th>
+                        <th>Tanggal</th>
+                        <th>Supplier</th>
+                        <th>Produk</th>
+                        <th>Gudang</th>
+                        <th>Total Harga</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if purchase_order_list %}
+                    {% for po in purchase_order_list %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'pembelian:purchase-order-detail' po.pk %}" class="fw-medium text-body">
+                                {{ po.nomor_po }}
+                            </a>
+                        </td>
+                        <td>
+                            <div class="fw-medium">{{ po.tanggal|date:"d M Y" }}</div>
+                            <small class="text-muted">{{ po.tanggal|date:"H:i" }}</small>
+                        </td>
+                        <td>{{ po.supplier.nama }}</td>
+                        <td>
+                            {% if po.items.all %}
+                            <div class="d-flex flex-wrap gap-1">
+                                {% for item in po.items.all|slice:":3" %}
+                                <span class="badge bg-label-secondary">{{ item.produk.nama }}</span>
+                                {% endfor %}
+                                {% if po.items.all.count > 3 %}
+                                <span class="badge bg-label-info">+{{ po.items.all.count|add:"-3" }} lainnya</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <small class="text-muted">Belum ada produk</small>
+                            {% endif %}
+                        </td>
+                        <td><span class="badge bg-label-info">{{ po.gudang.nama }}</span></td>
+                        <td class="fw-bold">{{ po.total_harga|rupiah }}</td>
+                        <td>
+                            {% if po.status == 'draft' %}
+                            <span class="badge bg-label-secondary">Draft</span>
+                            {% elif po.status == 'submitted' %}
+                            <span class="badge bg-label-info">Diajukan</span>
+                            {% elif po.status == 'approved' %}
+                            <span class="badge bg-label-success">Disetujui</span>
+                            {% elif po.status == 'received' %}
+                            <span class="badge bg-label-primary">Diterima</span>
+                            {% elif po.status == 'cancelled' %}
+                            <span class="badge bg-label-danger">Dibatalkan</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if can_edit.pembelian or can_delete.pembelian %}
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    {% if can_view.pembelian %}
+                                    <a class="dropdown-item" href="{% url 'pembelian:purchase-order-detail' po.pk %}">
+                                        <i class="ri-eye-line me-2"></i>Lihat Detail
+                                    </a>
+                                    {% endif %}
+                                    {% if can_edit.pembelian %}
+                                    <a class="dropdown-item" href="{% url 'pembelian:purchase-order-edit' po.pk %}">
+                                        <i class="ri-edit-line me-2"></i>Edit
+                                    </a>
+                                    {% endif %}
+                                    {% if can_view.pembelian %}
+                                    <a class="dropdown-item" href="#" onclick="printPO({{ po.pk }})">
+                                        <i class="ri-printer-line me-2"></i>Cetak PO
+                                    </a>
+                                    {% endif %}
+                                    {% if can_delete.pembelian %}
+                                    {% if can_view.pembelian or can_edit.pembelian %}
+                                    <div class="dropdown-divider"></div>
+                                    {% endif %}
+                                    <a class="dropdown-item text-danger" href="#"
+                                        onclick="confirmDeletePO({{ po.pk }}, '{{ po.nomor_po }}'); return false;">
+                                        <i class="ri-delete-bin-line me-2"></i>Hapus
+                                    </a>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% else %}
+                            <span class="badge bg-label-secondary">
+                                <i class="ri-eye-line me-1"></i>View Only
+                            </span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-5">
+                            <i class="ri-shopping-cart-2-line ri-3x text-muted mb-3 d-block"></i>
+                            <p class="text-muted mb-0">Belum ada purchase order</p>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+                <tfoot class="table-footer-summary">
+                    <tr>
+                        <td class="text-start ps-4 py-3" style="vertical-align: middle;">
+                            <div class="d-flex align-items-center justify-content-start">
+                                <i class="ri-calculator-line me-2 text-primary" style="font-size: 1.5rem;"></i>
+                                <div class="text-start">
+                                    <strong class="d-block" style="font-size: 1rem;">RINGKASAN</strong>
+                                    <small class="text-muted" style="font-size: 0.75rem;">{{ total_purchase_order }}
+                                        Purchase Order</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3"></td>
+                        <td class="py-3"></td>
+                        <td class="py-3"></td>
+                        <td class="py-3"></td>
+                        <td class="py-3" style="vertical-align: middle;">
+                            <div class="d-flex flex-column align-items-center">
+                                <span class="badge bg-label-primary d-flex align-items-center gap-1 mb-2"
+                                    style="font-size: 0.9rem; padding: 0.5rem 0.75rem; min-width: 120px;">
+                                    <i class="ri-money-dollar-circle-line"></i>
+                                    <span>Rp {{ total_nominal_po|floatformat:0 }}</span>
+                                </span>
+                                <small class="text-muted fw-medium" style="font-size: 0.75rem;">Total Nominal</small>
+                            </div>
+                        </td>
+                        <td class="py-3"></td>
+                        <td class="py-3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deletePOModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger">
+                    <h5 class="modal-title text-white">
+                        <i class="ri-alert-line me-2"></i>Konfirmasi Hapus Purchase Order
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3">Apakah Anda yakin ingin menghapus Purchase Order berikut?</p>
+                    <div class="card bg-light">
+                        <div class="card-body">
+                            <div class="fw-medium">Nomor PO:</div>
+                            <div class="text-muted" id="deletePONumber"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+                        <i class="ri-close-line me-1"></i>Batal
+                    </button>
+                    <button type="button" class="btn btn-danger" id="confirmDeletePOBtn" onclick="deletePO()">
+                        <i class="ri-delete-bin-line me-1"></i>Hapus Purchase Order
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% csrf_token %}
+{% endblock content %}
+
+{% block page_js %}
+<style>
+    @media (max-width: 768px) {
+        .card-datatable {
+            overflow-x: hidden !important;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .datatables-po {
+            min-width: 1100px !important;
+        }
+    }
+</style>
+
+<script>
+    $(document).ready(function () {
+        // Inisialisasi Flatpickr
+        flatpickr('.flatpickr-input', { dateFormat: 'Y-m-d' });
+
+        {% if purchase_order_list %}
+        // Inisialisasi DataTable hanya jika ada data
+        const table = $('#poTable').DataTable({
+            language: {
+                "sEmptyTable": "Tidak ada data yang tersedia",
+                "sProcessing": "Sedang memproses...",
+                "sLengthMenu": "Tampilkan _MENU_ data",
+                "sZeroRecords": "Tidak ditemukan data yang sesuai",
+                "sInfo": "Menampilkan _START_ sampai _END_ dari _TOTAL_ data",
+                "sInfoEmpty": "Menampilkan 0 sampai 0 dari 0 data",
+                "sInfoFiltered": "(disaring dari _MAX_ total data)",
+                "sSearch": "Cari:",
+                "oPaginate": {
+                    "sFirst": "Pertama",
+                    "sPrevious": "Sebelumnya",
+                    "sNext": "Selanjutnya",
+                    "sLast": "Terakhir"
+                }
+            },
+            order: [[0, 'desc']],
+            pageLength: 25,
+            lengthMenu: [[10, 25, 50, 75, 100, -1], ['10', '25', '50', '75', '100', 'Semua']],
+            responsive: false,
+            columnDefs: [{ orderable: false, targets: [7] }],
+            dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>><"table-responsive"rt><"row"<"col-sm-12 col-md-5"i><"col-sm-12 col-md-7"p>>',
+            initComplete: function () {
+                $('.dataTables_filter input').attr('placeholder', 'Cari purchase order...');
+            }
+        });
+        {% endif %}
+    });
+
+    const COMPANY_INFO = {
+        name: "{{ export_pdf_template.header_nama_perusahaan }}",
+        address: "{{ export_pdf_template.header_alamat }}",
+        phone: "{{ export_pdf_template.header_telepon }}",
+        email: "Email: {{ export_pdf_template.header_email }}",
+        copyright: "{{ export_pdf_template.footer_copyright }}"
+    };
+
+    function applyFilter() {
+        const table = $('#poTable').DataTable();
+        const searchVal = $('#searchPO').val().toLowerCase();
+        const statusVal = $('#statusFilter').val().toLowerCase();
+        const supplierVal = $('#supplierFilter').val();
+        const dateVal = $('#dateFilter').val();
+        
+        // Apply custom filtering
+        $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+            // data[0] = No. PO, data[1] = Tanggal, data[2] = Supplier, data[3] = Produk, data[6] = Status
+            const noPO = data[0].toLowerCase();
+            const tanggal = data[1];
+            const supplier = data[2].toLowerCase();
+            const produk = data[3].toLowerCase();
+            const status = data[6].toLowerCase();
+            
+            // Search filter
+            if (searchVal && !noPO.includes(searchVal) && !produk.includes(searchVal)) {
+                return false;
+            }
+            
+            // Status filter
+            if (statusVal && !status.includes(statusVal)) {
+                return false;
+            }
+            
+            // Date filter
+            if (dateVal && !tanggal.includes(dateVal)) {
+                return false;
+            }
+            
+            return true;
+        });
+        
+        table.draw();
+        $.fn.dataTable.ext.search.pop();
+    }
+
+    function resetFilter() {
+        $('#searchPO').val('');
+        $('#statusFilter').val('');
+        $('#supplierFilter').val('');
+        $('#dateFilter').val('');
+        window.location.href = '{% url "pembelian:purchase-order" %}';
+    }
+
+    // Toggle visibilitas kolom menggunakan DataTables API
+    function toggleColumns() {
+        {% if purchase_order_list %}
+        const checkboxes = document.querySelectorAll('.column-checkbox');
+        const table = $('#poTable').DataTable();
+
+        checkboxes.forEach(cb => {
+            const columnIndex = parseInt(cb.value);
+            table.column(columnIndex).visible(cb.checked);
+        });
+        {% endif %}
+    }
+
+    // Centang semua checkbox kolom
+    function selectAllColumns() {
+        document.querySelectorAll('.column-checkbox').forEach(cb => {
+            cb.checked = true;
+        });
+        toggleColumns();
+    }
+
+    // Batalkan semua centang checkbox kolom
+    function deselectAllColumns() {
+        document.querySelectorAll('.column-checkbox').forEach(cb => {
+            cb.checked = false;
+        });
+        toggleColumns();
+    }
+
+    function exportToExcel() {
+        const table = document.getElementById('poTable');
+        if (!table) { alert('Tabel tidak ditemukan!'); return; }
+
+        // Buat tabel HTML untuk Excel (format .xls)
+        let html = '<table border="1">';
+        html += '<thead><tr style="background-color: #696CFF; color: #FFFFFF; font-weight: bold;">';
+
+        const headerRow = table.querySelector('thead tr');
+        if (headerRow) {
+            headerRow.querySelectorAll('th').forEach((th, index) => {
+                if (index < headerRow.querySelectorAll('th').length - 1) {
+                    html += `<th>${th.textContent.trim()}</th>`;
+                }
+            });
+        }
+        html += '</tr></thead><tbody>';
+
+        const tbody = table.querySelector('tbody');
+        if (tbody) {
+            tbody.querySelectorAll('tr').forEach(tr => {
+                const cells = tr.querySelectorAll('td');
+                if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+                html += '<tr>';
+                cells.forEach((td, index) => {
+                    if (index < cells.length - 1) {
+                        let text = td.textContent.trim().replace(/\s+/g, ' ');
+                        html += `<td>${text}</td>`;
+                    }
+                });
+                html += '</tr>';
+            });
+        }
+
+        const totalPO = '{{ total_purchase_order }}';
+        const totalNominal = '{{ total_nominal_po|floatformat:0 }}';
+        html += '<tr style="background-color: #f8f9fa; font-weight: bold;">';
+        html += `<td colspan="4">RINGKASAN (${totalPO} Purchase Order)</td>`;
+        html += '<td></td>'; // Status column
+        html += `<td>${totalNominal}</td>`; // Total Nominal
+        html += '</tr>';
+        html += '</tbody></table>';
+
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const link = document.createElement('a');
+        link.setAttribute('href', URL.createObjectURL(blob));
+        link.setAttribute('download', 'Purchase_Order_' + new Date().toISOString().slice(0, 10) + '.xls');
+        link.click();
+    }
+
+    function exportToPDF() {
+        if (typeof pdfMake === 'undefined') { alert('pdfMake library tidak tersedia!'); return; }
+        const table = document.getElementById('poTable');
+        if (!table) { alert('Tabel tidak ditemukan!'); return; }
+
+        const headerRow = table.querySelector('thead tr');
+        const headers = [];
+        if (headerRow) {
+            headerRow.querySelectorAll('th').forEach((th, index) => {
+                if (index < headerRow.querySelectorAll('th').length - 1) {
+                    headers.push({ text: th.textContent.trim(), style: 'tableHeader', fillColor: '#696CFF', color: '#FFFFFF', bold: true });
+                }
+            });
+        }
+
+        const body = [headers];
+        const tbody = table.querySelector('tbody');
+        if (tbody) {
+            tbody.querySelectorAll('tr').forEach(tr => {
+                const cells = tr.querySelectorAll('td');
+                if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+                const row = [];
+                cells.forEach((td, index) => {
+                    if (index < cells.length - 1) {
+                        let text = td.textContent.trim().replace(/\s+/g, ' ');
+                        if (text.length > 30) text = text.substring(0, 27) + '...';
+                        row.push(text);
+                    }
+                });
+                if (row.length > 0) body.push(row);
+            });
+        }
+
+        const totalPO = '{{ total_purchase_order }}';
+        const totalNominal = '{{ total_nominal_po|floatformat:0 }}';
+        body.push([{ text: `RINGKASAN: ${totalPO} PO, Total: Rp ${totalNominal}`, colSpan: 7, bold: true, fillColor: '#f8f9fa' }, {}, {}, {}, {}, {}, {}]);
+
+        const docDefinition = {
+            pageOrientation: 'landscape',
+            pageMargins: [40, 80, 40, 60],
+            header: { margin: [40, 20], text: COMPANY_INFO.name, style: 'companyName' },
+            content: [
+                { text: 'DAFTAR PURCHASE ORDER', style: 'documentTitle', margin: [0, 0, 0, 10] },
+                { text: 'Tanggal: ' + new Date().toLocaleDateString('id-ID'), style: 'dateText', margin: [0, 0, 0, 15] },
+                { table: { headerRows: 1, widths: ['auto', 'auto', '*', '*', 'auto', 'auto', 'auto'], body: body }, layout: { fillColor: (rowIndex) => (rowIndex === 0) ? '#696CFF' : ((rowIndex % 2 === 0) ? '#F5F5F9' : null) } }
+            ],
+            footer: (currentPage, pageCount) => ({ margin: [40, 10], columns: [{ text: 'Dicetak: ' + new Date().toLocaleString('id-ID'), fontSize: 8 }, { text: 'Hal ' + currentPage + '/' + pageCount, alignment: 'right', fontSize: 8 }] }),
+            styles: { companyName: { fontSize: 14, bold: true, color: '#5F61E6' }, documentTitle: { fontSize: 16, bold: true, color: '#5F61E6' }, dateText: { fontSize: 10, color: '#697A8D' }, tableHeader: { bold: true, fontSize: 9 } },
+            defaultStyle: { fontSize: 8 }
+        };
+
+        pdfMake.createPdf(docDefinition).download('Purchase_Order_' + new Date().toISOString().slice(0, 10) + '.pdf');
+    }
+
+    function printPO(id) {
+        window.open(`/pembelian/purchase-order/${id}/print/`, '_blank');
+    }
+
+    function confirmDeletePO(id, nomorPO) {
+        document.getElementById('deletePONumber').textContent = nomorPO;
+        document.getElementById('confirmDeletePOBtn').setAttribute('data-po-id', id);
+        const modal = new bootstrap.Modal(document.getElementById('deletePOModal'));
+        modal.show();
+    }
+
+    function deletePO() {
+        const poId = document.getElementById('confirmDeletePOBtn').getAttribute('data-po-id');
+        const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+        fetch(`/pembelian/purchase-order/${poId}/delete/`, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('deletePOModal'));
+                    modal.hide();
+                    alert('Purchase Order berhasil dihapus');
+                    setTimeout(() => location.reload(), 500);
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Terjadi kesalahan saat menghapus PO');
+            });
+    }
+</script>
+{% endblock page_js %}

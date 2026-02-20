@@ -1,0 +1,585 @@
+{% extends 'layout/layout_vertical.html' %}
+{% comment %}
+==========================================================================
+   MANAJEMEN DATA - Pengaturan Manajemen Data
+   Halaman untuk manajemen data sistem (backup, restore, dll).
+   ==========================================================================
+{% endcomment %}
+{% load static %}
+
+{% block title %}Manajemen Data - Pengaturan{% endblock title %}
+
+{% block vendor_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-bs5/datatables.bootstrap5.css' %}" />
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css' %}" />
+<style>
+  /* Border penuh pada action cards (semua sisi) dengan aksen kiri lebih tebal */
+  .action-card-backup { border: 1.5px solid #7367f0 !important; border-left: 4px solid #7367f0 !important; }
+  .action-card-restore { border: 1.5px solid #28c76f !important; border-left: 4px solid #28c76f !important; }
+  .action-card-reset { border: 1.5px solid #ea5455 !important; border-left: 4px solid #ea5455 !important; }
+
+  /* Responsive: mobile */
+  @media (max-width: 576px) {
+    .container-p-y { padding-top: 1rem !important; padding-bottom: 1rem !important; }
+    .action-card-backup, .action-card-restore, .action-card-reset { border-left-width: 5px !important; }
+    .stat-card .card-body { padding: 0.875rem !important; }
+    .stat-card h4 { font-size: 1.15rem; }
+    .stat-card h6 { font-size: 0.75rem; }
+    #riwayatTable th, #riwayatTable td { font-size: 0.8rem; white-space: nowrap; }
+  }
+
+  /* Responsive: tablet */
+  @media (min-width: 577px) and (max-width: 991px) {
+    .stat-card .card-body { padding: 1rem !important; }
+  }
+
+  /* Hover effect pada action cards */
+  .action-card-backup:hover,
+  .action-card-restore:hover,
+  .action-card-reset:hover {
+    box-shadow: 0 4px 18px rgba(0,0,0,0.1);
+    transform: translateY(-2px);
+    transition: all 0.2s ease;
+  }
+</style>
+{% endblock vendor_css %}
+
+{% block vendor_js %}
+{{ block.super }}
+<script src="{% static 'vendor/libs/datatables-bs5/datatables-bootstrap5.js' %}"></script>
+{% endblock vendor_js %}
+
+{% block content %}
+<div class="container-xxl flex-grow-1 container-p-y">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1">
+                <i class="ri-database-2-line me-2"></i>Manajemen Data
+            </h4>
+            <p class="text-muted mb-0">Kelola backup, restore, dan reset data sistem</p>
+        </div>
+    </div>
+
+    <!-- Alert Messages -->
+    {% if messages %}
+    {% for message in messages %}
+    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+        {% if message.tags == 'success' %}
+        <i class="ri-checkbox-circle-line me-2"></i>
+        {% elif message.tags == 'error' %}
+        <i class="ri-error-warning-line me-2"></i>
+        {% elif message.tags == 'warning' %}
+        <i class="ri-alert-line me-2"></i>
+        {% else %}
+        <i class="ri-information-line me-2"></i>
+        {% endif %}
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <!-- Info Card: Statistik Database -->
+    <div class="row mb-4">
+        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6 mb-4">
+            <div class="card h-100 stat-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="avatar me-2 me-sm-3">
+                            <span class="avatar-initial rounded bg-label-primary">
+                                <i class="ri-database-2-line ri-24px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h6 class="mb-0 text-muted">Ukuran Database</h6>
+                            <h4 class="mb-0">{{ db_size }}</h4>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6 mb-4">
+            <div class="card h-100 stat-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="avatar me-2 me-sm-3">
+                            <span class="avatar-initial rounded bg-label-success">
+                                <i class="ri-archive-line ri-24px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h6 class="mb-0 text-muted">Master Data</h6>
+                            <h4 class="mb-0">{{ total_master }}</h4>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6 mb-4">
+            <div class="card h-100 stat-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="avatar me-2 me-sm-3">
+                            <span class="avatar-initial rounded bg-label-warning">
+                                <i class="ri-exchange-line ri-24px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h6 class="mb-0 text-muted">Total Transaksi</h6>
+                            <h4 class="mb-0">{{ total_transaksi }}</h4>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6 mb-4">
+            <div class="card h-100 stat-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="avatar me-2 me-sm-3">
+                            <span class="avatar-initial rounded bg-label-info">
+                                <i class="ri-time-line ri-24px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h6 class="mb-0 text-muted">Backup Terakhir</h6>
+                            <h5 class="mb-0">
+                                {% if last_backup %}
+                                {{ last_backup.dibuat_pada|date:"d/m/Y H:i" }}
+                                {% else %}
+                                <span class="text-muted">Belum pernah</span>
+                                {% endif %}
+                            </h5>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Cards -->
+    <div class="row mb-4">
+        <!-- Backup Card -->
+        {% if can_create.pengaturan %}
+        <div class="col-lg-4 col-md-6 col-sm-12 mb-4">
+            <div class="card h-100 action-card-backup">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="avatar avatar-lg me-3">
+                            <span class="avatar-initial rounded bg-label-primary">
+                                <i class="ri-download-cloud-2-line ri-28px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h5 class="mb-1">Backup Data</h5>
+                            <p class="text-muted mb-0 small">Download seluruh data ke file JSON</p>
+                        </div>
+                    </div>
+                    <p class="mb-3">
+                        Buat cadangan seluruh database termasuk master data, transaksi, pengaturan, dan user. 
+                        File backup bisa digunakan untuk restore di kemudian hari.
+                    </p>
+                    <form method="post" action="{% url 'pengaturan:backup_data' %}" id="backupForm">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-primary w-100" id="btnBackup">
+                            <i class="ri-download-cloud-2-line me-1"></i>
+                            Download Backup
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Restore Card -->
+        {% if can_create.pengaturan %}
+        <div class="col-lg-4 col-md-6 col-sm-12 mb-4">
+            <div class="card h-100 action-card-restore">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="avatar avatar-lg me-3">
+                            <span class="avatar-initial rounded bg-label-success">
+                                <i class="ri-upload-cloud-2-line ri-28px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h5 class="mb-1">Restore Data</h5>
+                            <p class="text-muted mb-0 small">Upload file backup untuk memulihkan data</p>
+                        </div>
+                    </div>
+                    <p class="mb-3">
+                        Pulihkan data dari file backup JSON yang sebelumnya. Data lama akan 
+                        ditimpa dengan data dari file backup.
+                    </p>
+                    <button type="button" class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#restoreModal">
+                        <i class="ri-upload-cloud-2-line me-1"></i>
+                        Upload & Restore
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Reset Card -->
+        {% if can_delete.pengaturan %}
+        <div class="col-lg-4 col-md-6 col-sm-12 mb-4">
+            <div class="card h-100 action-card-reset">
+                <div class="card-body">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="avatar avatar-lg me-3">
+                            <span class="avatar-initial rounded bg-label-danger">
+                                <i class="ri-delete-bin-7-line ri-28px"></i>
+                            </span>
+                        </div>
+                        <div>
+                            <h5 class="mb-1">Reset Data</h5>
+                            <p class="text-muted mb-0 small">Hapus data transaksi, pertahankan master</p>
+                        </div>
+                    </div>
+                    <p class="mb-3">
+                        Hapus <strong>semua data transaksi</strong> (POS, SO, PO, Biaya, Transfer). 
+                        Master data (Produk, Supplier, Customer, User) <strong>tetap aman</strong>.
+                    </p>
+                    <button type="button" class="btn btn-danger w-100" data-bs-toggle="modal" data-bs-target="#resetModal">
+                        <i class="ri-delete-bin-7-line me-1"></i>
+                        Reset Transaksi
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Detail Statistik -->
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="ri-bar-chart-box-line me-2"></i>Detail Statistik Database</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <h6 class="text-muted mb-3"><i class="ri-archive-line me-1"></i> Master Data <span class="badge bg-label-success ms-1">Aman saat reset</span></h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0">
+                            <tbody>
+                                <tr><td class="w-50">Produk</td><td class="fw-bold">{{ stats.produk }}</td></tr>
+                                <tr><td>Kategori</td><td class="fw-bold">{{ stats.kategori }}</td></tr>
+                                <tr><td>Satuan</td><td class="fw-bold">{{ stats.satuan }}</td></tr>
+                                <tr><td>Gudang</td><td class="fw-bold">{{ stats.gudang }}</td></tr>
+                                <tr><td>Customer</td><td class="fw-bold">{{ stats.customer }}</td></tr>
+                                <tr><td>Supplier</td><td class="fw-bold">{{ stats.supplier }}</td></tr>
+                                <tr><td>Karyawan</td><td class="fw-bold">{{ stats.karyawan }}</td></tr>
+                                <tr><td>Departemen</td><td class="fw-bold">{{ stats.departemen }}</td></tr>
+                                <tr><td>User</td><td class="fw-bold">{{ stats.user }}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <h6 class="text-muted mb-3"><i class="ri-exchange-line me-1"></i> Data Transaksi <span class="badge bg-label-danger ms-1">Dihapus saat reset</span></h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0">
+                            <tbody>
+                                <tr><td class="w-50">Transaksi POS</td><td class="fw-bold">{{ stats.pos }}</td></tr>
+                                <tr><td>Sales Order</td><td class="fw-bold">{{ stats.sales_order }}</td></tr>
+                                <tr><td>Purchase Order</td><td class="fw-bold">{{ stats.purchase_order }}</td></tr>
+                                <tr><td>Transaksi Biaya</td><td class="fw-bold">{{ stats.biaya }}</td></tr>
+                                <tr><td>Transfer Stok</td><td class="fw-bold">{{ stats.transfer_stok }}</td></tr>
+                                <tr><td>Adjustment Stok</td><td class="fw-bold">{{ stats.adjustment_stok }}</td></tr>
+                                <tr><td>Activity Log</td><td class="fw-bold">{{ stats.activity_log }}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Riwayat Backup/Restore/Reset -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="ri-history-line me-2"></i>Riwayat Aktivitas</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover" id="riwayatTable">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Tanggal</th>
+                            <th>Jenis</th>
+                            <th>Nama File</th>
+                            <th>Ukuran</th>
+                            <th>Status</th>
+                            <th>User</th>
+                            <th>Catatan</th>
+                            {% if can_delete.pengaturan %}
+                            <th>Aksi</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for riwayat in riwayat_list %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ riwayat.dibuat_pada|date:"d/m/Y H:i" }}</td>
+                            <td>
+                                {% if riwayat.jenis == 'backup' %}
+                                <span class="badge bg-label-primary"><i class="ri-download-cloud-2-line me-1"></i>Backup</span>
+                                {% elif riwayat.jenis == 'restore' %}
+                                <span class="badge bg-label-success"><i class="ri-upload-cloud-2-line me-1"></i>Restore</span>
+                                {% elif riwayat.jenis == 'reset' %}
+                                <span class="badge bg-label-danger"><i class="ri-delete-bin-7-line me-1"></i>Reset</span>
+                                {% endif %}
+                            </td>
+                            <td><code>{{ riwayat.nama_file }}</code></td>
+                            <td>{{ riwayat.ukuran_display }}</td>
+                            <td>
+                                {% if riwayat.status == 'sukses' %}
+                                <span class="badge bg-success"><i class="ri-checkbox-circle-line me-1"></i>Sukses</span>
+                                {% else %}
+                                <span class="badge bg-danger"><i class="ri-close-circle-line me-1"></i>Gagal</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ riwayat.dibuat_oleh.username|default:"-" }}</td>
+                            <td>
+                                <span class="text-truncate d-inline-block" style="max-width: 200px;" title="{{ riwayat.catatan }}">
+                                    {{ riwayat.catatan|default:"-"|truncatechars:50 }}
+                                </span>
+                            </td>
+                            {% if can_delete.pengaturan %}
+                            <td>
+                                <form method="post" action="{% url 'pengaturan:hapus_riwayat_backup' riwayat.pk %}" style="display:inline;"
+                                      onsubmit="return confirm('Hapus riwayat ini?')">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-icon btn-text-danger" title="Hapus">
+                                        <i class="ri-delete-bin-line"></i>
+                                    </button>
+                                </form>
+                            </td>
+                            {% endif %}
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="{% if can_delete.pengaturan %}9{% else %}8{% endif %}" class="text-center text-muted py-4">
+                                <i class="ri-database-2-line ri-48px d-block mb-2 opacity-50"></i>
+                                Belum ada riwayat aktivitas backup/restore/reset
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Restore -->
+<div class="modal fade" id="restoreModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" action="{% url 'pengaturan:restore_data' %}" enctype="multipart/form-data" id="restoreForm">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="ri-upload-cloud-2-line me-2 text-success"></i>Restore Data
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="ri-alert-line me-1"></i>
+                        <strong>Perhatian!</strong> Data yang ada saat ini akan ditimpa dengan data dari file backup. 
+                        Pastikan Anda sudah membuat backup terlebih dahulu.
+                    </div>
+                    <div class="mb-3">
+                        <label for="backup_file" class="form-label">Pilih File Backup (.json)</label>
+                        <input type="file" class="form-control" id="backup_file" name="backup_file" accept=".json" required>
+                        <div class="form-text">Hanya file .json yang diperbolehkan</div>
+                    </div>
+                    <div id="fileInfo" class="d-none">
+                        <div class="d-flex align-items-center p-2 bg-light rounded">
+                            <i class="ri-file-text-line ri-24px me-2 text-primary"></i>
+                            <div>
+                                <span id="fileName" class="fw-bold"></span><br>
+                                <small id="fileSize" class="text-muted"></small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-success" id="btnRestore">
+                        <i class="ri-upload-cloud-2-line me-1"></i>Restore Sekarang
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Reset -->
+<div class="modal fade" id="resetModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" action="{% url 'pengaturan:reset_data' %}" id="resetForm">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="ri-error-warning-line me-2 text-danger"></i>Reset Data Transaksi
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger">
+                        <i class="ri-error-warning-line me-1"></i>
+                        <strong>PERINGATAN!</strong> Tindakan ini tidak dapat dibatalkan!
+                    </div>
+                    <p>Data berikut akan <strong class="text-danger">DIHAPUS PERMANEN</strong>:</p>
+                    <ul class="list-unstyled mb-3">
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Transaksi POS ({{ stats.pos }} record)</li>
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Sales Order ({{ stats.sales_order }} record)</li>
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Purchase Order ({{ stats.purchase_order }} record)</li>
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Transaksi Biaya ({{ stats.biaya }} record)</li>
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Transfer & Adjustment Stok</li>
+                        <li><i class="ri-close-circle-line text-danger me-1"></i> Activity Log</li>
+                    </ul>
+                    <p>Data berikut <strong class="text-success">TETAP AMAN</strong>:</p>
+                    <ul class="list-unstyled mb-3">
+                        <li><i class="ri-checkbox-circle-line text-success me-1"></i> Produk, Kategori, Satuan</li>
+                        <li><i class="ri-checkbox-circle-line text-success me-1"></i> Customer & Supplier</li>
+                        <li><i class="ri-checkbox-circle-line text-success me-1"></i> User & Pengaturan</li>
+                        <li><i class="ri-checkbox-circle-line text-success me-1"></i> HR (Karyawan, Departemen)</li>
+                    </ul>
+                    <hr>
+                    <div class="mb-0">
+                        <label for="konfirmasi" class="form-label">
+                            Ketik <strong class="text-danger">RESET</strong> untuk konfirmasi:
+                        </label>
+                        <input type="text" class="form-control" id="konfirmasi" name="konfirmasi" 
+                               placeholder="Ketik RESET" autocomplete="off" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-danger" id="btnReset" disabled>
+                        <i class="ri-delete-bin-7-line me-1"></i>Reset Data Sekarang
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock content %}
+
+{% block page_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // DataTable untuk riwayat
+    if (document.getElementById('riwayatTable') && typeof $.fn.DataTable !== 'undefined') {
+        $('#riwayatTable').DataTable({
+            responsive: true,
+            ordering: true,
+            order: [[1, 'desc']],
+            language: {
+                search: "Cari:",
+                lengthMenu: "Tampilkan _MENU_ data",
+                info: "Menampilkan _START_ - _END_ dari _TOTAL_ data",
+                infoEmpty: "Tidak ada data",
+                infoFiltered: "(difilter dari _MAX_ total data)",
+                zeroRecords: "Tidak ditemukan data yang cocok",
+                paginate: {
+                    first: "Pertama",
+                    last: "Terakhir",
+                    next: "Berikutnya",
+                    previous: "Sebelumnya"
+                }
+            },
+            pageLength: 10,
+            lengthMenu: [[10, 25, 50, -1], [10, 25, 50, "Semua"]]
+        });
+    }
+
+    // Konfirmasi Reset — enable button hanya jika ketik RESET
+    var konfirmasiInput = document.getElementById('konfirmasi');
+    var btnReset = document.getElementById('btnReset');
+    if (konfirmasiInput && btnReset) {
+        konfirmasiInput.addEventListener('input', function() {
+            btnReset.disabled = (this.value !== 'RESET');
+        });
+    }
+
+    // Reset form ketika modal ditutup
+    var resetModal = document.getElementById('resetModal');
+    if (resetModal) {
+        resetModal.addEventListener('hidden.bs.modal', function() {
+            konfirmasiInput.value = '';
+            btnReset.disabled = true;
+        });
+    }
+
+    // File info display untuk restore
+    var fileInput = document.getElementById('backup_file');
+    if (fileInput) {
+        fileInput.addEventListener('change', function() {
+            var fileInfo = document.getElementById('fileInfo');
+            var fileName = document.getElementById('fileName');
+            var fileSize = document.getElementById('fileSize');
+            
+            if (this.files.length > 0) {
+                var file = this.files[0];
+                fileName.textContent = file.name;
+                
+                var size = file.size;
+                if (size < 1024) {
+                    fileSize.textContent = size + ' B';
+                } else if (size < 1024 * 1024) {
+                    fileSize.textContent = (size / 1024).toFixed(1) + ' KB';
+                } else {
+                    fileSize.textContent = (size / (1024 * 1024)).toFixed(1) + ' MB';
+                }
+                
+                fileInfo.classList.remove('d-none');
+            } else {
+                fileInfo.classList.add('d-none');
+            }
+        });
+    }
+
+    // Status loading untuk tombol-tombol
+    var backupForm = document.getElementById('backupForm');
+    if (backupForm) {
+        backupForm.addEventListener('submit', function() {
+            var btn = document.getElementById('btnBackup');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
+            btn.disabled = true;
+            // Re-enable setelah 5 detik (file download)
+            setTimeout(function() {
+                btn.innerHTML = '<i class="ri-download-cloud-2-line me-1"></i>Download Backup';
+                btn.disabled = false;
+            }, 5000);
+        });
+    }
+
+    var restoreForm = document.getElementById('restoreForm');
+    if (restoreForm) {
+        restoreForm.addEventListener('submit', function() {
+            var btn = document.getElementById('btnRestore');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memulihkan...';
+            btn.disabled = true;
+        });
+    }
+
+    var resetForm = document.getElementById('resetForm');
+    if (resetForm) {
+        resetForm.addEventListener('submit', function() {
+            var btn = document.getElementById('btnReset');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Mereset...';
+            btn.disabled = true;
+        });
+    }
+});
+</script>
+{% endblock page_js %}

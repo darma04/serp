@@ -1,0 +1,460 @@
+{% extends 'layout/layout_vertical.html' %}
+{% comment %}
+==========================================================================
+   KATEGORI BIAYA LIST - Daftar Kategori Biaya
+   Halaman SUBCRUD daftar kategori biaya (Operasional, Marketing, dll).
+   Fitur: tambah, edit, hapus kategori biaya.
+   ==========================================================================
+{% endcomment %}
+{% load static %}
+
+{% block title %}Kategori Biaya - Keuangan ERP{% endblock title %}
+
+{% block vendor_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-bs5/datatables.bootstrap5.css' %}" />
+<link rel="stylesheet" href="{% static 'vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css' %}" />
+{% endblock vendor_css %}
+
+{% block vendor_js %}
+{{ block.super }}
+<script src="{% static 'vendor/libs/datatables-bs5/datatables-bootstrap5.js' %}"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
+{% endblock vendor_js %}
+
+{% block content %}
+<div class="container-xxl flex-grow-1 container-p-y">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1"><i class="ri-folder-open-line me-2"></i>Kategori Biaya</h4>
+            <p class="text-muted mb-0">Kelola kategori untuk pengelompokan biaya operasional</p>
+        </div>
+        <div>
+            {% if can_create.biaya %}
+            <a href="{% url 'biaya:kategori_add' %}" class="btn btn-primary waves-effect waves-light">
+                <i class="ri-add-line me-1"></i>Tambah Kategori Biaya
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Daftar Kategori Biaya</h5>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-label-success" onclick="exportToExcel()"><i
+                        class="ri-file-excel-2-line me-1"></i>Export Excel</button>
+                <button class="btn btn-sm btn-label-danger" onclick="exportToPDF()"><i
+                        class="ri-file-pdf-line me-1"></i>Export PDF</button>
+            </div>
+        </div>
+        <div class="card-datatable table-responsive">
+            <table class="datatables-kategori table table-hover" id="kategoriTable">
+                <thead>
+                    <tr>
+                        <th>Nama Kategori</th>
+                        <th>Deskripsi</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for kategori in kategori_list %}
+                    <tr>
+                        <td><strong>{{ kategori.nama }}</strong></td>
+                        <td>{{ kategori.deskripsi|default:"-"|truncatewords:15 }}</td>
+                        <td>
+                            {% if can_edit.biaya or can_delete.biaya %}
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-icon dropdown-toggle hide-arrow"
+                                    data-bs-toggle="dropdown">
+                                    <i class="ri-more-2-line"></i>
+                                </button>
+                                <div class="dropdown-menu">
+                                    {% if can_edit.biaya %}
+                                    <a class="dropdown-item" href="{% url 'biaya:kategori_edit' kategori.pk %}">
+                                        <i class="ri-edit-line me-2"></i>Edit
+                                    </a>
+                                    {% endif %}
+                                    {% if can_edit.biaya and can_delete.biaya %}
+                                    <div class="dropdown-divider"></div>
+                                    {% endif %}
+                                    {% if can_delete.biaya %}
+                                    <a class="dropdown-item text-danger" href="javascript:void(0);"
+                                        onclick="confirmDelete({{ kategori.pk }}, '{{ kategori.nama }}')">
+                                        <i class="ri-delete-bin-line me-2"></i>Hapus Kategori
+                                    </a>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% else %}
+                            <span class="badge bg-label-secondary">
+                                <i class="ri-eye-line me-1"></i>View Only
+                            </span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="3" class="text-center py-5"><i
+                                class="ri-folder-open-line ri-3x text-muted mb-3 d-block"></i>
+                            <p class="text-muted mb-0">Belum ada kategori biaya</p>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot class="table-footer-summary">
+                    <tr>
+                        <td colspan="2" class="text-start ps-4 py-3" style="vertical-align: middle;">
+                            <div class="d-flex align-items-center justify-content-start">
+                                <i class="ri-calculator-line me-2 text-primary" style="font-size: 1.5rem;"></i>
+                                <div class="text-start">
+                                    <strong class="d-block" style="font-size: 1rem;">RINGKASAN</strong>
+                                    <small class="text-muted" style="font-size: 0.75rem;">{{ total_kategori }} Kategori
+                                        Biaya</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deleteKategoriBiayaModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger align-items-center py-3">
+                    <h5 class="modal-title text-white mb-0"><i class="ri-delete-bin-line me-2"></i>Konfirmasi Hapus</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="text-center py-3">
+                        <i class="ri-error-warning-line text-danger" style="font-size: 4rem;"></i>
+                        <h4 class="mt-3 mb-2">Anda yakin ingin menghapus kategori ini?</h4>
+                        <p class="text-muted mb-0">Kategori: <strong id="deleteKategoriBiayaName"></strong></p>
+                        <p class="text-danger small mt-2">Tindakan ini tidak dapat dibatalkan!</p>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal"><i
+                            class="ri-close-line me-1"></i>Batal</button>
+                    <button type="button" class="btn btn-danger" id="confirmDeleteBtn"><i
+                            class="ri-delete-bin-line me-1"></i>Ya, Hapus Kategori</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% csrf_token %}
+{% endblock content %}
+
+{% block page_js %}
+<style>
+    .dataTables_wrapper .dataTables_info {
+        padding: 1rem 1.5rem;
+        font-size: 0.875rem;
+        color: #697a8d
+    }
+
+    .dataTables_wrapper .dataTables_paginate {
+        padding: 1rem 1.5rem
+    }
+
+    .dataTables_wrapper .dataTables_length,
+    .dataTables_wrapper .dataTables_filter {
+        padding: 0 1.5rem 1rem 1.5rem
+    }
+
+    .dataTables_wrapper .dataTables_filter input {
+        border: 1px solid #d9dee3;
+        border-radius: 0.375rem;
+        padding: 0.4375rem 0.875rem
+    }
+
+    .dataTables_wrapper .dataTables_length select {
+        border: 1px solid #d9dee3;
+        border-radius: 0.375rem;
+        padding: 0.4375rem 2rem 0.4375rem 0.875rem
+    }
+
+    .dataTables_wrapper .dataTables_paginate .paginate_button {
+        padding: 0.438rem 0.875rem;
+        border-radius: 0.375rem;
+        margin: 0 0.125rem;
+        border: none;
+        background: transparent;
+        color: #697a8d
+    }
+
+    .dataTables_wrapper .dataTables_paginate .paginate_button.current {
+        background: #696cff !important;
+        color: white !important;
+        border: none
+    }
+
+    .dataTables_wrapper .dataTables_paginate .paginate_button:hover:not(.disabled) {
+        background: rgba(105, 108, 255, 0.08) !important;
+        border: none;
+        color: #696cff !important
+    }
+
+    .dataTables_wrapper .dataTables_paginate .paginate_button.disabled {
+        color: #c7cdd4 !important;
+        cursor: not-allowed
+    }
+
+    .card-datatable {
+        padding-bottom: 0
+    }
+
+    .datatables-kategori thead th {
+        font-weight: 600;
+        font-size: 0.8125rem;
+        text-transform: none;
+        letter-spacing: 0
+    }
+
+    @media (max-width:768px) {
+        .card-datatable {
+            overflow-x: hidden !important;
+            -webkit-overflow-scrolling: touch;
+            max-width: 100%
+        }
+
+        .datatables-kategori {
+            min-width: 800px !important;
+            width: 800px !important;
+            table-layout: auto !important
+        }
+
+        .dataTables_wrapper {
+            overflow-x: hidden !important;
+            max-width: 100% !important
+        }
+    }
+</style>
+<script>
+    $(document).ready(function () {
+        {% if kategori_list %}
+        $('#kategoriTable').DataTable({
+            language: {
+                "sEmptyTable": "Tidak ada data yang tersedia pada tabel ini",
+                "sProcessing": "Sedang memproses...",
+                "sLengthMenu": "Tampilkan _MENU_ data",
+                "sZeroRecords": "Tidak ditemukan data yang sesuai",
+                "sInfo": "Menampilkan _START_ sampai _END_ dari _TOTAL_ data",
+                "sInfoEmpty": "Menampilkan 0 sampai 0 dari 0 data",
+                "sInfoFiltered": "(disaring dari _MAX_ total data)",
+                "sSearch": "Cari:",
+                "oPaginate": {
+                    "sFirst": "Pertama",
+                    "sPrevious": "Sebelumnya",
+                    "sNext": "Selanjutnya",
+                    "sLast": "Terakhir"
+                }
+            },
+            order: [[0, 'asc']],
+            pageLength: 25,
+            lengthMenu: [[10, 25, 50, 75, 100, -1], ['10', '25', '50', '75', '100', 'Semua']],
+            responsive: false,
+            columnDefs: [{
+                orderable: false,
+                targets: [2]
+            }],
+            dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>><"table-responsive"rt><"row"<"col-sm-12 col-md-5"i><"col-sm-12 col-md-7"p>>',
+            initComplete: function () {
+                $('.dataTables_filter input').attr('placeholder', 'Cari kategori...');
+            }
+        });
+        {% endif %}
+    });
+
+    const COMPANY_INFO = {
+        name: "{{ export_pdf_template.header_nama_perusahaan }}",
+        address: "{{ export_pdf_template.header_alamat }}",
+        phone: "{{ export_pdf_template.header_telepon }}",
+        email: "{{ export_pdf_template.header_email }}",
+        copyright: "{{ export_pdf_template.footer_copyright }}"
+    };
+
+    function exportToExcel() {
+        const table = document.getElementById('kategoriTable');
+        if (!table) { alert('Tabel tidak ditemukan!'); return; }
+
+        // Buat tabel HTML untuk Excel (format .xls)
+        let html = '<table border="1">';
+
+        // Header row
+        const headerRow = table.querySelector('thead tr');
+        if (headerRow) {
+            html += '<thead><tr style="background-color: #696CFF; color: #FFFFFF; font-weight: bold;">';
+            headerRow.querySelectorAll('th').forEach((th, index) => {
+                // Exclude last column (Aksi)
+                if (index < headerRow.querySelectorAll('th').length - 1) {
+                    html += `<th>${th.textContent.trim()}</th>`;
+                }
+            });
+            html += '</tr></thead>';
+        }
+
+        // Data rows
+        html += '<tbody>';
+        const tbody = table.querySelector('tbody');
+        if (tbody) {
+            tbody.querySelectorAll('tr').forEach(tr => {
+                const cells = tr.querySelectorAll('td');
+                if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+
+                html += '<tr>';
+                cells.forEach((td, index) => {
+                    // Exclude last column (Aksi)
+                    if (index < cells.length - 1) {
+                        let text = td.textContent.trim().replace(/\s+/g, ' ');
+                        html += `<td>${text}</td>`;
+                    }
+                });
+                html += '</tr>';
+            });
+        }
+        // Tambah baris RINGKASAN
+        const totalKategori = '{{ total_kategori }}';
+        html += '<tr style="background-color: #f8f9fa; font-weight: bold;">';
+        html += `<td colspan="2">RINGKASAN: ${totalKategori} Kategori Biaya Terdaftar</td>`;
+        html += '</tr>';
+        html += '</tbody></table>';
+
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+        const link = document.createElement('a');
+        link.setAttribute('href', URL.createObjectURL(blob));
+        link.setAttribute('download', 'Kategori_Biaya_' + new Date().toISOString().slice(0, 10) + '.xls');
+        link.click();
+    }
+
+    function exportToPDF() {
+        if (typeof pdfMake === 'undefined') { alert('pdfMake library tidak tersedia!'); return; }
+        const table = document.getElementById('kategoriTable');
+        if (!table) { alert('Tabel tidak ditemukan!'); return; }
+
+        const headers = [];
+        const headerRow = table.querySelector('thead tr');
+        if (headerRow) {
+            headerRow.querySelectorAll('th').forEach((th, index) => {
+                if (index < headerRow.querySelectorAll('th').length - 1) {
+                    headers.push({ text: th.textContent.trim(), style: 'tableHeader', fillColor: '#696CFF', color: '#FFFFFF', bold: true });
+                }
+            });
+        }
+
+        const body = [headers];
+        const tbody = table.querySelector('tbody');
+        if (tbody) {
+            tbody.querySelectorAll('tr').forEach(tr => {
+                const cells = tr.querySelectorAll('td');
+                if (cells.length === 0 || (cells.length === 1 && cells[0].colSpan > 1)) return;
+                const row = [];
+                cells.forEach((td, index) => {
+                    if (index < cells.length - 1) { row.push(td.textContent.trim().replace(/\s+/g, ' ')); }
+                });
+                if (row.length > 0) body.push(row);
+            });
+        }
+
+        // Tambah baris RINGKASAN
+        const totalKategori = '{{ total_kategori }}';
+        const summaryRow = [{ text: `RINGKASAN: ${totalKategori} Kategori Biaya Terdaftar`, colSpan: headers.length, bold: true, fillColor: '#f8f9fa', alignment: 'left' }];
+        for (let i = 1; i < headers.length; i++) { summaryRow.push({}); }
+        body.push(summaryRow);
+
+        const docDefinition = {
+            pageOrientation: 'portrait',
+            pageMargins: [40, 60, 40, 60],
+            content: [
+                { text: 'DAFTAR KATEGORI BIAYA', style: 'documentTitle', margin: [0, 0, 0, 5] },
+                { text: 'Tanggal: ' + new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }), style: 'dateText', margin: [0, 0, 0, 20] },
+                { table: { headerRows: 1, widths: Array(headers.length).fill('*'), body: body }, layout: { fillColor: (rowIndex) => (rowIndex === 0) ? '#696CFF' : ((rowIndex % 2 === 0) ? '#F5F5F9' : null), hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => '#DBDADE', vLineColor: () => '#DBDADE' } }
+            ],
+            footer: function (currentPage, pageCount) { return { margin: [40, 10, 40, 10], columns: [{ text: 'Dicetak pada: ' + new Date().toLocaleString('id-ID'), style: 'footerText' }, { text: '© ' + new Date().getFullYear() + ' ' + COMPANY_INFO.name, style: 'footerText', alignment: 'right' }] }; },
+            styles: { documentTitle: { fontSize: 16, bold: true, color: '#5F61E6' }, dateText: { fontSize: 10, color: '#697A8D' }, tableHeader: { bold: true, fontSize: 10, color: '#FFFFFF' }, footerText: { fontSize: 8, color: '#697A8D' } },
+            defaultStyle: { fontSize: 9 }
+        };
+
+        pdfMake.createPdf(docDefinition).download('Kategori_Biaya_' + new Date().toISOString().slice(0, 10) + '.pdf');
+    }
+
+    // Tangani Hapus Kategori Biaya
+    let deleteKategoriBiayaId = null;
+
+    function confirmDelete(kategoriId, kategoriName) {
+        deleteKategoriBiayaId = kategoriId;
+        $('#deleteKategoriBiayaName').text(kategoriName);
+
+        const modal = new bootstrap.Modal(document.getElementById('deleteKategoriBiayaModal'));
+        modal.show();
+    }
+
+    $('#confirmDeleteBtn').on('click', function () {
+        if (!deleteKategoriBiayaId) return;
+
+        const btn = $(this);
+        const originalText = btn.html();
+
+        btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Menghapus...');
+
+        const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+        $.ajax({
+            url: `/biaya/kategori/${deleteKategoriBiayaId}/delete/`,
+            type: 'DELETE',
+            headers: { 'X-CSRFToken': csrftoken },
+            success: function (response) {
+                if (response.success) {
+                    $('#deleteKategoriBiayaModal').modal('hide');
+
+                    const alertHtml = `
+                    <div class="alert alert-success alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3" 
+                         style="z-index: 9999; min-width: 300px;" role="alert">
+                        <i class="ri-checkbox-circle-line me-2"></i>${response.message}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                `;
+                    $('body').append(alertHtml);
+
+                    setTimeout(() => $('.alert').fadeOut(() => $(this).remove()), 3000);
+                    setTimeout(() => window.location.reload(), 1000);
+                } else {
+                    showErrorAlert(response.message);
+                }
+            },
+            error: function (xhr) {
+                let message = 'Gagal menghapus kategori biaya!';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    message = xhr.responseJSON.message;
+                }
+                showErrorAlert(message);
+            },
+            complete: function () {
+                btn.prop('disabled', false).html(originalText);
+                deleteKategoriBiayaId = null;
+            }
+        });
+    });
+
+    function showErrorAlert(message) {
+        $('#deleteKategoriBiayaModal').modal('hide');
+
+        const alertHtml = `
+        <div class="alert alert-danger alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3" 
+             style="z-index: 9999; min-width: 300px;" role="alert">
+            <i class="ri-error-warning-line me-2"></i>${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    `;
+        $('body').append(alertHtml);
+
+        setTimeout(() => $('.alert').fadeOut(() => $(this).remove()), 5000);
+    }
+</script>
+{% endblock page_js %}

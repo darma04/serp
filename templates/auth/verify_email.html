@@ -1,0 +1,131 @@
+{% extends layout_path %}
+{% comment %}
+==========================================================================
+   VERIFIKASI EMAIL - Halaman Verifikasi Alamat Email
+   ──────────────────────────────────────────────
+   Halaman untuk memverifikasi email pengguna setelah registrasi.
+   Form berada di dalam card agar tampilan lebih rapi dan terstruktur.
+
+   Dua skenario:
+   1. User sudah login → tampil tombol "Verifikasi Email" dan "Kembali"
+   2. User belum login → tampil tombol "Lewati & Masuk" dan link "Kirim Ulang"
+
+   Layout: Cover (ilustrasi kiri, konten kanan)
+==========================================================================
+{% endcomment %}
+
+{% load static %}
+{% load i18n %}
+
+{# ── Title Halaman ── #}
+{% block title %}Verifikasi Email - {{ system_title|default:"ERP System" }}{% endblock %}
+
+{# ── Page CSS: Styling khusus halaman auth ── #}
+{% block page_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'vendor/css/pages/page-auth.css' %}" />
+{% endblock page_css %}
+
+{# ── Page JS: Script untuk tombol loading ── #}
+{% block page_js %}
+{{ block.super }}
+<script src="{% static 'js/auth-click-loader.js' %}"></script>
+{% endblock page_js %}
+
+{% block content %}
+<div class="authentication-wrapper authentication-cover">
+  {# ── Logo & Nama Sistem (dinamis dari Pengaturan) ── #}
+  <a href="{% url 'dashboard:index' %}" class="auth-cover-brand d-flex align-items-center gap-2">
+    <span class="app-brand-logo demo">{% include 'partials/logo.html' %}</span>
+    <span class="app-brand-text demo text-heading fw-semibold">{{ system_title|default:"ERP System" }}</span>
+  </a>
+
+  <div class="authentication-inner row m-0">
+    {# ── Ilustrasi Kiri (hanya desktop ≥ lg) ── #}
+    <div class="d-none d-lg-flex col-lg-7 col-xl-8 align-items-center justify-content-center p-12 pb-2">
+      <img src="{% static 'img/illustrations/auth-verify-email-illustration-' %}{{ COOKIES.style|default:style }}.png"
+        class="auth-cover-illustration w-100" alt="auth-illustration"
+        data-app-light-img="illustrations/auth-verify-email-illustration-light.png"
+        data-app-dark-img="illustrations/auth-verify-email-illustration-dark.png" />
+      <img src="{% static 'img/illustrations/auth-cover-login-mask-' %}{{ COOKIES.style|default:style }}.png"
+        class="authentication-image" alt="mask" data-app-light-img="illustrations/auth-cover-login-mask-light.png"
+        data-app-dark-img="illustrations/auth-cover-login-mask-dark.png" />
+    </div>
+
+    {# ── Konten Verifikasi Email (kolom kanan) ── #}
+    <div
+      class="d-flex col-12 col-lg-5 col-xl-4 align-items-center authentication-bg position-relative py-sm-5 px-4 py-4">
+      <div class="w-px-400 mx-auto pt-5 pt-lg-0">
+
+  {% comment %}
+           ══════════════════════════════════════════
+           CARD WRAPPER — Verifikasi Email
+           Card dengan shadow dan border-radius agar
+           konten terlihat lebih rapi dan terstruktur.
+           ══════════════════════════════════════════
+  {% endcomment %}
+
+        <div class="card shadow-lg border-0">
+          <div class="card-body p-4 p-sm-5">
+
+            {# ── Judul ── #}
+            <h3 class="mb-2">Verifikasi Email Anda ✉️</h3>
+
+            {# ── Skenario 1: User sudah login ── #}
+            {% if request.user.is_authenticated %}
+            <p class="text-start mb-4">
+              Link verifikasi akan dikirim ke email: <strong>{{ request.user.email }}</strong>
+            </p>
+            {% else %}
+            {# ── Skenario 2: User belum login (baru registrasi) ── #}
+            <p class="text-start mb-4">
+              Link verifikasi telah dikirim ke alamat email Anda.
+            </p>
+            {% endif %}
+
+            {# ── Pesan Flash (sukses/error/warning) ── #}
+            {% if messages %}
+            {% for message in messages %}
+            <div
+              class="alert {% if message.tags == 'success' %}alert-success{% elif message.tags == 'error' %}alert-danger{% else %}alert-warning{% endif %}"
+              role="alert">
+              {{ message }}
+            </div>
+            {% endfor %}
+            {% endif %}
+
+            {# ── Tombol Aksi (berbeda per skenario) ── #}
+            {% if request.user.is_authenticated %}
+            {# Skenario 1: Tombol Verifikasi + Kembali #}
+            <a id="btnSubmit" class="btn btn-primary w-100 mb-3" href="{% url 'send-verification' %}">
+              <span id="btnText" class="me-1">Verifikasi Email</span>
+              <span id="btnLoader" class="spinner-border spinner-border-sm visually-hidden" role="status"
+                aria-hidden="true"></span>
+            </a>
+            <a class="btn btn-outline-secondary w-100" href="{% url 'dashboard:index' %}">
+              Kembali ke Dashboard
+            </a>
+            {% else %}
+            {# Skenario 2: Tombol Lewati + Link Kirim Ulang #}
+            <a class="btn btn-primary w-100 mb-4" href="{% url 'login' %}">
+              Lewati & Masuk
+            </a>
+            <p class="text-center mb-0">Tidak menerima email?
+              <a id="btnSubmit" class="text-center" href="{% url 'send-verification' %}">
+                <span id="btnText" class="me-1">Kirim Ulang</span>
+                <span id="btnLoader" class="spinner-border spinner-border-sm visually-hidden" role="status"
+                  aria-hidden="true"></span>
+              </a>
+            </p>
+            {% endif %}
+
+          </div>
+        </div>
+        {# ── /CARD WRAPPER ── #}
+
+      </div>
+    </div>
+    {# ── /Konten Verifikasi Email ── #}
+  </div>
+</div>
+{% endblock %}
